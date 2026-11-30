@@ -1,8 +1,9 @@
 # Bootslogbuch Cloud
 
-Dies ist der Branch `cloudflare-supabase` der neuen, mehrbenutzerfähigen
-Bootslogbuch-App. Die produktive Google-Apps-Script-Version bleibt unverändert
-auf dem Branch [`apps-script`](https://github.com/ScheubeK/Bootslogbuch/tree/apps-script).
+Dies ist der Hauptstand (`main`) der neuen, mehrbenutzerfähigen
+Bootslogbuch-App auf Cloudflare und Supabase. Die frühere produktive
+Google-Apps-Script-Version bleibt unverändert auf dem Branch
+[`apps-script`](https://github.com/ScheubeK/Bootslogbuch/tree/apps-script).
 
 ## Architektur
 
@@ -117,8 +118,7 @@ Passwort-Reset-E-Mails zuverlässig zugestellt werden.
 
 1. In Cloudflare **Workers & Pages → Create application → Pages → Connect to
    Git** wählen.
-2. Das Repository `ScheubeK/Bootslogbuch` und den Branch
-   `cloudflare-supabase` auswählen.
+2. Das Repository `ScheubeK/Bootslogbuch` und den Branch `main` auswählen.
 3. Framework: `None`; Build command: leer; Build output directory: `web`.
 4. Unter **Settings → Environment variables** für Preview und Production
    setzen:
