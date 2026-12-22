@@ -997,6 +997,7 @@ function changeReservationMonth(offset) {
 function setupReservationCalendarSwipe() {
   const calendar = element('reservationCalendarGrid');
   calendar.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') return;
     reservationCalendarGesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
     try { calendar.setPointerCapture(event.pointerId); } catch (_) { /* Pointer capture is optional. */ }
   });
