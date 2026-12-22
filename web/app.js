@@ -19,6 +19,7 @@ const state = {
   activeTrip: null,
   reservations: [],
   reservationCalendarAvailable: true,
+  reservationRealtimeChannel: null,
   tripsViewMode: 'entries',
   reservationMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   finishingLiveTrip: false,
@@ -222,6 +223,7 @@ function registerEvents() {
 
 async function handleSession(session) {
   if (!session?.user) {
+    stopReservationRealtime();
     state.user = null;
     state.passwordRecovery = false;
     setAuthMode('signin');
@@ -454,6 +456,7 @@ async function loadBoatData() {
   state.trips = trips || [];
   state.costs = costs || [];
   await Promise.all([loadCostSharing(), loadReservations()]);
+  subscribeToReservations();
   // Until migration 003 is installed, all existing functions remain usable.
   state.activeTrip = activeTripError ? null : activeTrip;
   populateYears();
@@ -474,6 +477,33 @@ async function loadReservations() {
   }
   state.reservationCalendarAvailable = true;
   state.reservations = data || [];
+}
+
+function stopReservationRealtime() {
+  const current = state.reservationRealtimeChannel;
+  if (!current) return;
+  state.reservationRealtimeChannel = null;
+  const removal = state.client?.removeChannel(current.channel);
+  removal?.catch?.(() => {});
+}
+
+function subscribeToReservations() {
+  if (!state.client || !state.boat || !state.reservationCalendarAvailable) {
+    stopReservationRealtime();
+    return;
+  }
+  if (state.reservationRealtimeChannel?.boatId === state.boat.id) return;
+  stopReservationRealtime();
+  const boatId = state.boat.id;
+  const channel = state.client
+    .channel(`boat-reservations:${boatId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'boat_reservations', filter: `boat_id=eq.${boatId}` }, async () => {
+      if (state.boat?.id !== boatId) return;
+      await loadReservations();
+      if (state.tripsViewMode === 'calendar') renderReservationCalendar();
+    })
+    .subscribe();
+  state.reservationRealtimeChannel = { boatId, channel };
 }
 
 async function loadCostSharing() {

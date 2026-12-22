@@ -41,6 +41,7 @@ Supabase **SQL Editor** ausgeführt:
 14. `202611260001_add_profile_locale.sql`
 15. `202612220001_add_boat_reservations.sql`
 16. `202612220002_backup_and_delete_reservations.sql`
+17. `202612220003_realtime_boat_reservations.sql`
 
 Die erste Migration enthält Tabellen, Auth-Profile, Rollen, Einladungen und
 Row-Level-Security. Die zweite verhindert, dass ein Kapitän seine einzige
@@ -51,7 +52,7 @@ App erhalten bleibt.
 Die letzte Migration ergänzt den gemeinsamen Belegungskalender. Crewmitglieder
 können für ihr Boot ganztägige oder zeitlich begrenzte Reservierungen anlegen.
 Zeitliche Überschneidungen für dasselbe Boot werden direkt durch die Datenbank
-verhindert.
+verhindert. Änderungen erscheinen auf anderen geöffneten Geräten automatisch.
 
 Der Wetterort eines Boots ist standardmässig **Hergiswil NW, Schweiz**. Der
 Kapitän kann ihn in den Settings ändern; neue Ausflüge übernehmen Wetter,
