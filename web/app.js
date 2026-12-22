@@ -1031,6 +1031,13 @@ function reservationName(reservation) {
   return reservation.profiles?.display_name || reservation.profiles?.email || (reservation.reserved_by === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
 }
 
+function reservationColorStyle(reservation) {
+  const identifier = String(reservation.reserved_by || '');
+  let hash = 0;
+  for (let index = 0; index < identifier.length; index += 1) hash = (hash * 31 + identifier.charCodeAt(index)) | 0;
+  return `--reservation-hue:${Math.round(((hash >>> 0) * 137.508) % 360)}`;
+}
+
 function reservationDates(reservation) {
   const dates = [];
   const date = new Date(reservation.start_at);
@@ -1071,7 +1078,7 @@ function renderReservationCalendar() {
     if (!date) return '<div class="reservation-calendar-day is-empty"></div>';
     const key = calendarDateKey(date);
     const entries = byDay.get(key) || [];
-    return `<button class="reservation-calendar-day${key === today ? ' is-today' : ''}" type="button" onclick="showReservationDay('${key}')" aria-label="${escapeHtml(date.toLocaleDateString(appLocale(), { dateStyle: 'full' }))}"><span class="reservation-calendar-date">${date.getDate()}</span><span class="reservation-calendar-events">${entries.map(reservation => `<span class="reservation-calendar-event${reservation.reserved_by === state.user?.id ? ' is-own' : ''}" title="${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}${reservation.note ? ` · ${reservation.note}` : ''}`)}">${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}`)}</span>`).join('')}</span></button>`;
+    return `<button class="reservation-calendar-day${key === today ? ' is-today' : ''}" type="button" onclick="showReservationDay('${key}')" aria-label="${escapeHtml(date.toLocaleDateString(appLocale(), { dateStyle: 'full' }))}"><span class="reservation-calendar-date">${date.getDate()}</span><span class="reservation-calendar-events">${entries.map(reservation => `<span class="reservation-calendar-event reservation-person-color" style="${reservationColorStyle(reservation)}" title="${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}${reservation.note ? ` · ${reservation.note}` : ''}`)}">${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}`)}</span>`).join('')}</span></button>`;
   }).join('');
 }
 
@@ -1126,7 +1133,7 @@ window.showReservationDay = key => {
   const canCreate = largestFreePeriod && largestFreePeriod.end - largestFreePeriod.start >= 12 * 60 * 60 * 1000;
   element('reservationDayTitle').textContent = `${translate('Reservierungen am')} ${day.toLocaleDateString(appLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
   element('reservationDayContent').innerHTML = reservations.length
-    ? `<div class="vstack gap-2">${reservations.map(reservation => `<article class="reservation-day-entry"><div><strong>${escapeHtml(reservationName(reservation))}</strong><div class="small text-secondary">${escapeHtml(formatReservationRange(reservation))}</div>${reservation.note ? `<p class="small mb-0 mt-2">${escapeHtml(reservation.note)}</p>` : ''}</div>${reservationCanBeManaged(reservation) ? `<div class="d-flex gap-2 flex-shrink-0"><button class="btn btn-outline-secondary btn-sm" type="button" onclick="editReservation('${reservation.id}')" aria-label="${translate('Bearbeiten')}"><i class="bi bi-pencil-square"></i></button><button class="btn btn-outline-danger btn-sm" type="button" onclick="deleteReservation('${reservation.id}')" aria-label="${translate('Löschen')}"><i class="bi bi-trash"></i></button></div>` : ''}</article>`).join('')}</div>`
+    ? `<div class="vstack gap-2">${reservations.map(reservation => `<article class="reservation-day-entry reservation-person-color" style="${reservationColorStyle(reservation)}"><div><strong>${escapeHtml(reservationName(reservation))}</strong><div class="small text-secondary">${escapeHtml(formatReservationRange(reservation))}</div>${reservation.note ? `<p class="small mb-0 mt-2">${escapeHtml(reservation.note)}</p>` : ''}</div>${reservationCanBeManaged(reservation) ? `<div class="d-flex gap-2 flex-shrink-0"><button class="btn btn-outline-secondary btn-sm" type="button" onclick="editReservation('${reservation.id}')" aria-label="${translate('Bearbeiten')}"><i class="bi bi-pencil-square"></i></button><button class="btn btn-outline-danger btn-sm" type="button" onclick="deleteReservation('${reservation.id}')" aria-label="${translate('Löschen')}"><i class="bi bi-trash"></i></button></div>` : ''}</article>`).join('')}</div>`
     : `<div class="empty-state py-3">${translate('Keine Reservierungen an diesem Tag.')}</div>`;
   element('reservationDayCreate').classList.toggle('d-none', !canCreate);
   element('reservationDayCreate').dataset.date = key;
