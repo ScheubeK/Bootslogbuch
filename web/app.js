@@ -176,8 +176,8 @@ function registerEvents() {
     if (button) selectBoat(button.dataset.boatId);
   });
   element('showTripForm').addEventListener('click', () => resetTripForm(true));
-  element('showTripEntries').addEventListener('click', () => showTripsView('entries'));
-  element('showReservationCalendar').addEventListener('click', () => showTripsView('calendar'));
+  registerTripsViewControl('showTripEntries', 'entries');
+  registerTripsViewControl('showReservationCalendar', 'calendar');
   element('previousReservationMonth').addEventListener('click', () => changeReservationMonth(-1));
   element('nextReservationMonth').addEventListener('click', () => changeReservationMonth(1));
   setupReservationCalendarSwipe();
@@ -1020,6 +1020,18 @@ function renderTrips() {
 function showTripsView(mode) {
   state.tripsViewMode = mode === 'calendar' ? 'calendar' : 'entries';
   renderTrips();
+}
+
+function registerTripsViewControl(id, mode) {
+  const control = element(id);
+  const selectView = () => showTripsView(mode);
+  control.addEventListener('click', selectView);
+  // Safari can occasionally leave a tapped outline button in its pressed
+  // state without dispatching the following click. Switch on touch release as
+  // well; the subsequent click on other browsers is harmless and idempotent.
+  control.addEventListener('pointerup', event => {
+    if (event.pointerType === 'touch') selectView();
+  });
 }
 
 function changeReservationMonth(offset) {
