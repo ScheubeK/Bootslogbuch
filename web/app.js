@@ -1165,7 +1165,11 @@ function localDateFromInput(value) {
 
 function updateReservationTimeFields() {
   const allDay = element('reservationAllDay').checked;
+  element('reservationStartDate').closest('.reservation-start-date').classList.toggle('col-12', allDay);
+  element('reservationStartDate').closest('.reservation-start-date').classList.toggle('col-6', !allDay);
+  element('reservationEndDate').closest('.reservation-end-date').classList.toggle('d-none', allDay);
   document.querySelectorAll('.reservation-time').forEach(field => field.classList.toggle('d-none', allDay));
+  element('reservationEndDate').required = !allDay;
   ['reservationStartTime', 'reservationEndTime'].forEach(id => { element(id).required = !allDay; });
 }
 
@@ -1201,7 +1205,7 @@ async function saveReservation(event) {
   let end;
   if (allDay) {
     start = localDateFromInput(startDate);
-    end = localDateFromInput(endDate);
+    end = localDateFromInput(startDate);
     end.setDate(end.getDate() + 1);
   } else {
     start = new Date(`${startDate}T${element('reservationStartTime').value}`);
