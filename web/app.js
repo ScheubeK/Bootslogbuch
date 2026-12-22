@@ -71,6 +71,8 @@ const dashboardMetricOptions = [
 ];
 const dashboardMetricIds = new Set(dashboardMetricOptions.map(metric => metric.id));
 const weatherDescriptions = { 0: 'Klar', 1: 'Meist klar', 2: 'Teilweise bewölkt', 3: 'Bedeckt', 45: 'Neblig', 48: 'Reifnebel', 51: 'Leichter Nieselregen', 53: 'Nieselregen', 55: 'Starker Nieselregen', 56: 'Gefrierender Nieselregen', 57: 'Starker gefrierender Nieselregen', 61: 'Leichter Regen', 63: 'Regen', 65: 'Starker Regen', 66: 'Gefrierender Regen', 67: 'Starker gefrierender Regen', 71: 'Leichter Schneefall', 73: 'Schneefall', 75: 'Starker Schneefall', 77: 'Schneekörner', 80: 'Regenschauer', 81: 'Starke Regenschauer', 82: 'Heftige Regenschauer', 85: 'Schneeschauer', 86: 'Starke Schneeschauer', 95: 'Gewitter', 96: 'Gewitter mit Hagel', 99: 'Starkes Gewitter mit Hagel' };
+let reservationCalendarGesture = null;
+let suppressReservationDayOpen = false;
 
 const element = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({
@@ -177,6 +179,7 @@ function registerEvents() {
   element('showReservationCalendar').addEventListener('click', () => showTripsView('calendar'));
   element('previousReservationMonth').addEventListener('click', () => changeReservationMonth(-1));
   element('nextReservationMonth').addEventListener('click', () => changeReservationMonth(1));
+  setupReservationCalendarSwipe();
   element('cancelReservationForm').addEventListener('click', () => resetReservationForm(false));
   element('reservationAllDay').addEventListener('change', updateReservationTimeFields);
   element('reservationForm').addEventListener('submit', saveReservation);
@@ -991,6 +994,31 @@ function changeReservationMonth(offset) {
   renderReservationCalendar();
 }
 
+function setupReservationCalendarSwipe() {
+  const calendar = element('reservationCalendarGrid');
+  calendar.addEventListener('pointerdown', event => {
+    reservationCalendarGesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+    try { calendar.setPointerCapture(event.pointerId); } catch (_) { /* Pointer capture is optional. */ }
+  });
+  calendar.addEventListener('pointerup', event => {
+    if (!reservationCalendarGesture || event.pointerId !== reservationCalendarGesture.pointerId) return;
+    const deltaX = event.clientX - reservationCalendarGesture.startX;
+    const deltaY = event.clientY - reservationCalendarGesture.startY;
+    reservationCalendarGesture = null;
+    if (Math.abs(deltaX) < 60 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    suppressReservationDayOpen = true;
+    changeReservationMonth(deltaX < 0 ? 1 : -1);
+    window.setTimeout(() => { suppressReservationDayOpen = false; }, 0);
+  });
+  calendar.addEventListener('pointercancel', () => { reservationCalendarGesture = null; });
+  calendar.addEventListener('click', event => {
+    if (!suppressReservationDayOpen) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    suppressReservationDayOpen = false;
+  }, true);
+}
+
 function calendarDateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -1090,6 +1118,7 @@ function reservationDayAvailability(key) {
 }
 
 window.showReservationDay = key => {
+  if (suppressReservationDayOpen) return;
   const day = new Date(`${key}T12:00`);
   const reservations = state.reservations.filter(reservation => reservationDates(reservation).includes(key)).sort((left, right) => new Date(left.start_at) - new Date(right.start_at));
   const largestFreePeriod = reservationDayAvailability(key);
