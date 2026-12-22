@@ -497,7 +497,10 @@ function subscribeToReservations() {
   const boatId = state.boat.id;
   const channel = state.client
     .channel(`boat-reservations:${boatId}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'boat_reservations', filter: `boat_id=eq.${boatId}` }, async () => {
+    // PostgreSQL can filter INSERT and UPDATE events by boat_id, but a DELETE
+    // event no longer reliably contains that column. Subscribe to reservation
+    // changes without that filter so deletions reach other open devices too.
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'boat_reservations' }, async () => {
       if (state.boat?.id !== boatId) return;
       await loadReservations();
       if (state.tripsViewMode === 'calendar') renderReservationCalendar();
