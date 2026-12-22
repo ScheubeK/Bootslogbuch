@@ -517,6 +517,7 @@ function availableDataYears() {
   state.trips.forEach(trip => years.add(dateYear(trip.start_at)));
   state.costs.forEach(cost => years.add(dateYear(cost.cost_date)));
   state.costSettlements.forEach(settlement => years.add(dateYear(settlement.settlement_date)));
+  state.reservations.forEach(reservation => years.add(dateYear(reservation.start_at)));
   return [...years].filter(year => /^\d{4}$/.test(year)).sort((a, b) => Number(b) - Number(a));
 }
 
@@ -1382,7 +1383,7 @@ async function resetBoatData(event) {
   if (state.role !== 'owner') return showNotice('Nur der Kapitän kann das Logbuch löschen.', 'danger');
   const scope = element('resetDataYear').value;
   const allYears = scope === 'all';
-  const description = allYears ? 'alle Ausflüge, Kosten und Ausgleichszahlungen' : `alle Ausflüge, Kosten und Ausgleichszahlungen aus dem Jahr ${scope}`;
+  const description = allYears ? 'alle Ausflüge, Kosten, Ausgleichszahlungen und Reservierungen' : `alle Ausflüge, Kosten, Ausgleichszahlungen und Reservierungen aus dem Jahr ${scope}`;
   if (!confirm(`Wirklich ${description} von „${state.boat.name}“ löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.`)) return;
   const button = event.currentTarget;
   setBusy(button, true, 'Wird gelöscht…');
@@ -1394,7 +1395,7 @@ async function resetBoatData(event) {
   state.activeTrip = null;
   state.finishingLiveTrip = false;
   await loadBoatData();
-  showNotice(allYears ? 'Alle Logbuch- und Kostendaten wurden gelöscht.' : `Die Daten aus ${scope} wurden gelöscht.`);
+  showNotice(allYears ? 'Alle Logbuch-, Kosten- und Reservierungsdaten wurden gelöscht.' : `Die Daten aus ${scope} wurden gelöscht.`);
 }
 
 async function saveWeatherLocation(event) {
@@ -1952,6 +1953,9 @@ function exportExcel() {
   if (state.costSharingAvailable && missingEmails.length) {
     return showNotice('Die Sicherung kann nicht vollständig erstellt werden, weil mindestens eine historische beteiligte Person nicht mehr zugeordnet werden kann.', 'danger');
   }
+  if (state.reservations.some(reservation => !String(reservation.profiles?.email || '').trim())) {
+    return showNotice('Die Sicherung kann nicht erstellt werden, weil mindestens eine reservierende Person keine E-Mail-Adresse hat.', 'danger');
+  }
   addExcelSheet(workbook, 'Kosten', costHeaders, state.costs.map(cost => {
     const values = [cost.cost_date, cost.category, cost.description || '', Number(cost.amount_chf), cost.litres ?? '', cost.price_per_litre ?? ''];
     return state.costSharingAvailable ? [cost.id, ...values, cost.paid_by ? participantEmail(cost.paid_by) : ''] : values;
@@ -1963,6 +1967,9 @@ function exportExcel() {
       settlement.settlement_date, participantEmail(settlement.from_user_id), participantEmail(settlement.to_user_id), Number(settlement.amount_chf), settlement.note || ''
     ]), [14, 34, 34, 16, 42]);
   }
+  addExcelSheet(workbook, 'Reservierungen', ['Von', 'Bis', 'Ganztägig', 'Reserviert von (E-Mail)', 'Bemerkung'], state.reservations.map(reservation => [
+    excelDateTime(reservation.start_at), excelDateTime(reservation.end_at), reservation.all_day ? 'Ja' : 'Nein', reservation.profiles?.email || '', reservation.note || ''
+  ]), [19, 19, 13, 34, 42]);
   XLSX.writeFile(workbook, `Bootslogbuch_${safeFilename(state.boat.name)}_Sicherung.xlsx`, { compression: true });
   showNotice('Excel-Sicherung heruntergeladen.', 'success', { force: true });
 }
@@ -2019,6 +2026,13 @@ function importEmail(value, label, required = true) {
   if (!email && !required) return '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`${label} enthält keine gültige E-Mail-Adresse.`);
   return email;
+}
+function importBoolean(value, label) {
+  if (typeof value === 'boolean') return value;
+  const normalized = normaliseImportHeader(value);
+  if (['ja', 'yes', 'true', '1'].includes(normalized)) return true;
+  if (['nein', 'no', 'false', '0'].includes(normalized)) return false;
+  throw new Error(`${label} muss Ja oder Nein sein.`);
 }
 function parseImportedTrips(rows) {
   return rows.map((row, index) => {
@@ -2096,6 +2110,22 @@ function parseImportedSettlements(rows) {
   });
 }
 
+function parseImportedReservations(rows) {
+  return rows.map((row, index) => {
+    const prefix = `Reservierungen, Zeile ${index + 2}`;
+    const startAt = importDateTime(importValue(row, ['von', 'start', 'startdatumzeit']), `${prefix}: Von`);
+    const endAt = importDateTime(importValue(row, ['bis', 'ende', 'endedatumzeit']), `${prefix}: Bis`);
+    if (new Date(endAt) <= new Date(startAt)) throw new Error(`${prefix}: Bis muss nach Von liegen.`);
+    return {
+      start_at: startAt,
+      end_at: endAt,
+      all_day: importBoolean(importValue(row, ['ganztagig', 'allday']), `${prefix}: Ganztägig`),
+      reserved_by_email: importEmail(importValue(row, ['reserviertvonemail', 'reservedbyemail']), `${prefix}: Reserviert von`),
+      note: String(importValue(row, ['bemerkung', 'beschreibung', 'note']) ?? '').trim()
+    };
+  });
+}
+
 async function importExcel(event) {
   const input = event.currentTarget;
   const file = input.files?.[0];
@@ -2110,26 +2140,34 @@ async function importExcel(event) {
     const participantsSheet = sheetByName(['kostenbeteiligte']);
     const sharesSheet = sheetByName(['kostenanteile']);
     const settlementsSheet = sheetByName(['ausgleichszahlungen']);
-    if (!tripsSheet && !costsSheet) throw new Error('Die Excel-Datei benötigt mindestens den Tab „Ausflüge“ oder „Kosten“.');
+    const reservationsSheet = sheetByName(['reservierungen', 'reservations']);
+    if (!tripsSheet && !costsSheet && !reservationsSheet) throw new Error('Die Excel-Datei benötigt mindestens den Tab „Ausflüge“, „Kosten“ oder „Reservierungen“.');
     const trips = tripsSheet ? parseImportedTrips(XLSX.utils.sheet_to_json(workbook.Sheets[tripsSheet], { defval: null, raw: true })) : [];
     const costs = costsSheet ? parseImportedCosts(XLSX.utils.sheet_to_json(workbook.Sheets[costsSheet], { defval: null, raw: true })) : [];
     const participants = participantsSheet ? parseImportedCostParticipants(XLSX.utils.sheet_to_json(workbook.Sheets[participantsSheet], { defval: null, raw: true })) : [];
     const shares = sharesSheet ? parseImportedCostShares(XLSX.utils.sheet_to_json(workbook.Sheets[sharesSheet], { defval: null, raw: true })) : [];
     const settlements = settlementsSheet ? parseImportedSettlements(XLSX.utils.sheet_to_json(workbook.Sheets[settlementsSheet], { defval: null, raw: true })) : [];
-    if (!trips.length && !costs.length) throw new Error('Die Excel-Datei enthält keine importierbaren Zeilen.');
+    const reservations = reservationsSheet ? parseImportedReservations(XLSX.utils.sheet_to_json(workbook.Sheets[reservationsSheet], { defval: null, raw: true })) : [];
+    if (!trips.length && !costs.length && !reservations.length) throw new Error('Die Excel-Datei enthält keine importierbaren Zeilen.');
     const hasCostSharingData = Boolean(participantsSheet || sharesSheet || settlementsSheet);
     if (hasCostSharingData && costs.some(cost => !cost.source_cost_id)) throw new Error('Für die Kostenaufteilung benötigt jeder Kostenposten eine Backup-Kosten-ID. Bitte verwende eine aktuelle Excel-Sicherung.');
     const sharingText = hasCostSharingData ? `, ${participants.length} Kostenbeteiligte, ${shares.length} Kostenanteile und ${settlements.length} Ausgleichszahlungen` : '';
-    if (!confirm(`${trips.length} Ausflüge und ${costs.length} Kosten${sharingText} werden zu „${state.boat.name}“ hinzugefügt. Bestehende Daten bleiben erhalten. Die genannten Personen müssen bereits Crewmitglieder dieses Boots sein. Fortfahren?`)) return;
-    const { error } = hasCostSharingData
-      ? await state.client.rpc('import_boat_backup_full', { target_boat_id: state.boat.id, trip_rows: trips, cost_rows: costs, participant_rows: participants, share_rows: shares, settlement_rows: settlements })
-      : await state.client.rpc('import_boat_backup', { target_boat_id: state.boat.id, trip_rows: trips, cost_rows: costs });
+    if (!confirm(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${sharingText} werden zu „${state.boat.name}“ hinzugefügt. Bestehende Daten bleiben erhalten. Die genannten Personen müssen bereits Crewmitglieder dieses Boots sein. Fortfahren?`)) return;
+    const { error } = await state.client.rpc('import_boat_backup_with_reservations', {
+      target_boat_id: state.boat.id,
+      trip_rows: trips,
+      cost_rows: costs,
+      participant_rows: participants,
+      share_rows: shares,
+      settlement_rows: settlements,
+      reservation_rows: reservations
+    });
     if (error) {
-      if (error.code === 'PGRST202') throw new Error(hasCostSharingData ? 'Der vollständige Datenimport ist noch nicht eingerichtet. Bitte zuerst die neueste Supabase-Migration ausführen.' : 'Der Datenimport ist noch nicht eingerichtet. Bitte zuerst Migration 006 im Supabase SQL Editor ausführen.');
+      if (error.code === 'PGRST202') throw new Error('Der vollständige Datenimport ist noch nicht eingerichtet. Bitte zuerst die neueste Supabase-Migration ausführen.');
       throw error;
     }
     await loadBoatData();
-    showNotice(`${trips.length} Ausflüge und ${costs.length} Kosten${hasCostSharingData ? ' inklusive Kostenaufteilung' : ''} importiert.`);
+    showNotice(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${hasCostSharingData ? ' inklusive Kostenaufteilung' : ''} importiert.`);
   } catch (error) {
     showNotice(error.message || 'Die Excel-Datei konnte nicht importiert werden.', 'danger');
   }

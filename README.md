@@ -40,6 +40,7 @@ Supabase **SQL Editor** ausgeführt:
 13. `202611210002_add_boat_water_lake.sql`
 14. `202611260001_add_profile_locale.sql`
 15. `202612220001_add_boat_reservations.sql`
+16. `202612220002_backup_and_delete_reservations.sql`
 
 Die erste Migration enthält Tabellen, Auth-Profile, Rollen, Einladungen und
 Row-Level-Security. Die zweite verhindert, dass ein Kapitän seine einzige
@@ -151,7 +152,7 @@ verwendet.
 - fortsetzbarer Live-Ausflug mit serverseitig gespeichertem Startzeitpunkt
 - frei wählbarer Wetterort und automatische Wetterdaten bei neuen Ausflügen
 - Crew-Einladungen als sicherer Link zum Kopieren und Versenden
-- Excel-Sicherung aller Ausflüge und Kosten in einer Datei mit zwei Tabs
+- Excel-Sicherung und -Wiederherstellung von Ausflügen, Kosten, Kostenaufteilung und Reservierungen
 - geschützter Excel-Import für den Kapitän
 
 Der nächste Ausbau kann E-Mail-Versand für Crew-Einladungen, PDF-Exporte,
@@ -180,8 +181,8 @@ Boot mitarbeitet. Andernfalls würde dieser Login dort ebenfalls verschwinden.
 Ein Benutzer, der das gelöschte Boot besass, lässt sich erst nach dem Löschen
 dieses Boots entfernen.
 
-Die App-Funktion **Settings → Alles löschen** entfernt lediglich Ausflüge und
-Kosten eines Boots. Das Boot und sein Besitzerkonto bleiben dabei bestehen.
+Die App-Funktion **Settings → Alles löschen** entfernt Ausflüge, Kosten und
+Reservierungen eines Boots. Das Boot und sein Besitzerkonto bleiben dabei bestehen.
 
 Für Google-Anmeldungen ist in der Google Cloud Console keine Bereinigung
 nötig: Es wird nur das Supabase-Konto entfernt, nie das Google-Konto der
