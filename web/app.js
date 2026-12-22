@@ -177,7 +177,6 @@ function registerEvents() {
   element('showReservationCalendar').addEventListener('click', () => showTripsView('calendar'));
   element('previousReservationMonth').addEventListener('click', () => changeReservationMonth(-1));
   element('nextReservationMonth').addEventListener('click', () => changeReservationMonth(1));
-  element('showReservationForm').addEventListener('click', () => resetReservationForm(true));
   element('cancelReservationForm').addEventListener('click', () => resetReservationForm(false));
   element('reservationAllDay').addEventListener('change', updateReservationTimeFields);
   element('reservationForm').addEventListener('submit', saveReservation);
@@ -1063,24 +1062,65 @@ function reservationCanBeManaged(reservation) {
   return reservation.reserved_by === state.user?.id || state.role === 'owner';
 }
 
+function reservationDayAvailability(key) {
+  const dayStart = localDateFromInput(key);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  const occupied = state.reservations
+    .map(reservation => ({
+      start: new Date(Math.max(new Date(reservation.start_at).getTime(), dayStart.getTime())),
+      end: new Date(Math.min(new Date(reservation.end_at).getTime(), dayEnd.getTime()))
+    }))
+    .filter(range => range.end > range.start)
+    .sort((left, right) => left.start - right.start)
+    .reduce((ranges, range) => {
+      const previous = ranges[ranges.length - 1];
+      if (previous && range.start <= previous.end) previous.end = new Date(Math.max(previous.end, range.end));
+      else ranges.push(range);
+      return ranges;
+    }, []);
+  const free = [];
+  let cursor = dayStart;
+  occupied.forEach(range => {
+    if (range.start > cursor) free.push({ start: new Date(cursor), end: new Date(range.start) });
+    if (range.end > cursor) cursor = range.end;
+  });
+  if (cursor < dayEnd) free.push({ start: new Date(cursor), end: dayEnd });
+  return free.sort((left, right) => (right.end - right.start) - (left.end - left.start))[0] || null;
+}
+
 window.showReservationDay = key => {
   const day = new Date(`${key}T12:00`);
   const reservations = state.reservations.filter(reservation => reservationDates(reservation).includes(key)).sort((left, right) => new Date(left.start_at) - new Date(right.start_at));
+  const largestFreePeriod = reservationDayAvailability(key);
+  const canCreate = largestFreePeriod && largestFreePeriod.end - largestFreePeriod.start >= 12 * 60 * 60 * 1000;
   element('reservationDayTitle').textContent = `${translate('Reservierungen am')} ${day.toLocaleDateString(appLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
   element('reservationDayContent').innerHTML = reservations.length
     ? `<div class="vstack gap-2">${reservations.map(reservation => `<article class="reservation-day-entry"><div><strong>${escapeHtml(reservationName(reservation))}</strong><div class="small text-secondary">${escapeHtml(formatReservationRange(reservation))}</div>${reservation.note ? `<p class="small mb-0 mt-2">${escapeHtml(reservation.note)}</p>` : ''}</div>${reservationCanBeManaged(reservation) ? `<div class="d-flex gap-2 flex-shrink-0"><button class="btn btn-outline-secondary btn-sm" type="button" onclick="editReservation('${reservation.id}')" aria-label="${translate('Bearbeiten')}"><i class="bi bi-pencil-square"></i></button><button class="btn btn-outline-danger btn-sm" type="button" onclick="deleteReservation('${reservation.id}')" aria-label="${translate('Löschen')}"><i class="bi bi-trash"></i></button></div>` : ''}</article>`).join('')}</div>`
     : `<div class="empty-state py-3">${translate('Keine Reservierungen an diesem Tag.')}</div>`;
+  element('reservationDayCreate').classList.toggle('d-none', !canCreate);
   element('reservationDayCreate').dataset.date = key;
+  element('reservationDayCreate').dataset.start = canCreate ? largestFreePeriod.start.toISOString() : '';
+  element('reservationDayCreate').dataset.end = canCreate ? largestFreePeriod.end.toISOString() : '';
   bootstrap.Modal.getOrCreateInstance(element('reservationDayModal')).show();
 };
 
 window.startReservationForDay = () => {
-  const key = element('reservationDayCreate').dataset.date;
+  const createButton = element('reservationDayCreate');
+  const key = createButton.dataset.date;
+  const start = createButton.dataset.start ? new Date(createButton.dataset.start) : null;
+  const end = createButton.dataset.end ? new Date(createButton.dataset.end) : null;
   bootstrap.Modal.getInstance(element('reservationDayModal'))?.hide();
   resetReservationForm(true);
   if (key) {
     element('reservationStartDate').value = key;
     element('reservationEndDate').value = key;
+    if (start && end && end - start < 24 * 60 * 60 * 1000) {
+      element('reservationAllDay').checked = false;
+      element('reservationStartTime').value = localTimeInput(start);
+      element('reservationEndTime').value = localTimeInput(end);
+      updateReservationTimeFields();
+    }
   }
 }
 
