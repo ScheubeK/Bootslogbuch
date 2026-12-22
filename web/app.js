@@ -20,6 +20,7 @@ const state = {
   finishingLiveTrip: false,
   weatherRequestId: 0,
   waterTemperatureRequestId: 0,
+  currentWeatherRequestId: 0,
   dashboardMetricsAvailable: true,
   authMode: 'signin',
   passwordRecovery: false,
@@ -72,6 +73,10 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character =>
   '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
 })[character]);
 const formatCurrency = value => money(value);
+const dateTime = value => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value || '') : new Intl.DateTimeFormat(appLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
 const numberOrZero = value => {
   const compact = String(value ?? '').replace(/[’'\s]/g, '');
   const normalized = compact.includes(',') ? compact.replace(/\./g, '').replace(',', '.') : compact;
@@ -155,6 +160,8 @@ function registerEvents() {
   element('dashboardMetricsReset').addEventListener('click', restoreDashboardMetrics);
   element('seasonReviewButton').addEventListener('click', showSeasonReview);
   element('seasonReviewShareButton').addEventListener('click', shareSeasonReview);
+  element('showCurrentWeather').addEventListener('click', showCurrentWeather);
+  element('refreshCurrentWeatherButton').addEventListener('click', loadCurrentWeatherModal);
   element('signOutButton').addEventListener('click', signOut);
   element('switchBoatButton').addEventListener('click', switchBoat);
   element('boatSwitchList').addEventListener('click', event => {
@@ -1203,11 +1210,7 @@ async function loadCurrentWeather() {
   const status = element('weatherAutoStatus');
   status.textContent = `Wetter für ${state.boat.weatherLocation || defaultWeatherLocation} wird geladen…`;
   try {
-    const latitude = state.boat.weatherLat || defaultWeatherCoordinates.lat;
-    const longitude = state.boat.weatherLon || defaultWeatherCoordinates.lon;
-    const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=temperature_2m,weather_code,wind_speed_10m&wind_speed_unit=kmh&timezone=auto`);
-    if (!response.ok) throw new Error('Wetterdaten nicht verfügbar.');
-    const current = (await response.json()).current;
+    const current = await fetchCurrentWeather();
     if (!current || requestId !== state.weatherRequestId || element('tripId').value) return;
     if (!element('tripWeather').value) element('tripWeather').value = weatherDescriptions[current.weather_code] || 'Unbekannt';
     if (!element('tripTemperature').value) element('tripTemperature').value = current.temperature_2m;
@@ -1223,15 +1226,64 @@ async function loadCurrentWaterTemperature() {
   const status = element('waterTemperatureAutoStatus');
   status.textContent = 'Wassertemperatur wird geladen…';
   try {
-    const lake = waterLakeIds.has(state.boat.waterLake) ? state.boat.waterLake : defaultWaterLake;
-    const response = await fetch(`/api/water-temperature?lake=${encodeURIComponent(lake)}`, { cache: 'no-store' });
-    const data = await response.json();
-    if (!response.ok || !Number.isFinite(Number(data.temperature_c))) throw new Error(data.error || 'Wassertemperatur nicht verfügbar.');
+    const data = await fetchCurrentWaterTemperature();
     if (requestId !== state.waterTemperatureRequestId || element('tripId').value) return;
     if (!element('tripWaterTemperature').value) element('tripWaterTemperature').value = data.temperature_c;
     status.innerHTML = `Wassertemperatur automatisch übernommen · <a href="${escapeHtml(data.source_url)}" target="_blank" rel="noreferrer">${escapeHtml(data.source)}</a> (modelliert) · ${escapeHtml(data.lake)}, ${data.depth_m} m Tiefe`;
   } catch (_) {
     if (requestId === state.waterTemperatureRequestId) status.textContent = 'Wassertemperatur konnte nicht automatisch geladen werden.';
+  }
+}
+
+async function fetchCurrentWeather() {
+  const latitude = state.boat.weatherLat || defaultWeatherCoordinates.lat;
+  const longitude = state.boat.weatherLon || defaultWeatherCoordinates.lon;
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=temperature_2m,weather_code,wind_speed_10m&wind_speed_unit=kmh&timezone=auto`, { cache: 'no-store' });
+  if (!response.ok) throw new Error('Wetterdaten nicht verfügbar.');
+  const current = (await response.json()).current;
+  if (!current) throw new Error('Wetterdaten nicht verfügbar.');
+  return current;
+}
+
+async function fetchCurrentWaterTemperature() {
+  const lake = waterLakeIds.has(state.boat.waterLake) ? state.boat.waterLake : defaultWaterLake;
+  const response = await fetch(`/api/water-temperature?lake=${encodeURIComponent(lake)}`, { cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok || !Number.isFinite(Number(data.temperature_c))) throw new Error(data.error || 'Wassertemperatur nicht verfügbar.');
+  return data;
+}
+
+function showCurrentWeather() {
+  bootstrap.Modal.getOrCreateInstance(element('currentWeatherModal')).show();
+  loadCurrentWeatherModal();
+}
+
+async function loadCurrentWeatherModal() {
+  const requestId = ++state.currentWeatherRequestId;
+  const refreshButton = element('refreshCurrentWeatherButton');
+  const content = element('currentWeatherContent');
+  const location = state.boat.weatherLocation || defaultWeatherLocation;
+  element('currentWeatherLocation').textContent = location;
+  refreshButton.disabled = true;
+  content.innerHTML = `<div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">${escapeHtml(translate('Lädt…'))}</span></div><div class="small text-secondary mt-2">${escapeHtml(translate('Aktuelle Wetterdaten werden geladen…'))}</div></div>`;
+  try {
+    const [weatherResult, waterResult] = await Promise.allSettled([fetchCurrentWeather(), fetchCurrentWaterTemperature()]);
+    if (requestId !== state.currentWeatherRequestId) return;
+
+    const weather = weatherResult.status === 'fulfilled' ? weatherResult.value : null;
+    const water = waterResult.status === 'fulfilled' ? waterResult.value : null;
+    const weatherError = weatherResult.status === 'rejected';
+    const waterError = waterResult.status === 'rejected';
+    const weatherValue = weather ? escapeHtml(translate(weatherDescriptions[weather.weather_code] || 'Unbekannt')) : '–';
+    const now = dateTime(new Date());
+    content.innerHTML = `
+      <div class="row g-3">
+        <div class="col-12"><div class="border rounded-3 bg-light p-3"><div class="small text-secondary mb-1"><i class="bi bi-cloud-sun me-1"></i>${escapeHtml(translate('Wetter'))}</div><div class="fw-semibold fs-5">${weatherValue}</div>${weather ? `<div class="small text-secondary mt-1">${escapeHtml(translate('Lufttemperatur'))}: ${Number(weather.temperature_2m).toLocaleString(appLocale(), { maximumFractionDigits: 1 })} °C · ${escapeHtml(translate('Wind'))}: ${Number(weather.wind_speed_10m).toLocaleString(appLocale(), { maximumFractionDigits: 1 })} km/h · ${escapeHtml(translate('Datenstand'))}: ${escapeHtml(dateTime(weather.time))}</div>` : `<div class="small text-danger mt-1">${escapeHtml(translate('Wetterdaten konnten nicht geladen werden.'))}</div>`}</div></div>
+        <div class="col-12"><div class="border rounded-3 bg-light p-3"><div class="small text-secondary mb-1"><i class="bi bi-droplet-fill text-primary me-1"></i>${escapeHtml(translate('Wassertemperatur'))}</div><div class="fw-semibold fs-5">${water ? `${Number(water.temperature_c).toLocaleString(appLocale(), { maximumFractionDigits: 1 })} °C` : '–'}</div>${water ? `<div class="small text-secondary mt-1">${escapeHtml(translate(water.lake))} · ${Number(water.depth_m).toLocaleString(appLocale())} m ${escapeHtml(translate('Tiefe'))} · ${escapeHtml(translate('modelliert'))} · ${escapeHtml(translate('Datenstand'))}: ${escapeHtml(dateTime(water.measured_at))}</div>` : `<div class="small text-danger mt-1">${escapeHtml(translate('Wassertemperatur konnte nicht geladen werden.'))}</div>`}</div></div>
+      </div>
+      <p class="small text-secondary mb-0 mt-3">${escapeHtml(translate('Abgerufen am'))} ${escapeHtml(now)}${weatherError || waterError ? ` · ${escapeHtml(translate('Einzelne Werte sind momentan nicht verfügbar.'))}` : ''}</p>`;
+  } finally {
+    if (requestId === state.currentWeatherRequestId) refreshButton.disabled = false;
   }
 }
 
