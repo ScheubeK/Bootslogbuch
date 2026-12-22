@@ -17,6 +17,10 @@ const state = {
   seasonReview: null,
   tripFilters: { open: false, query: '', from: '', to: '', weather: '' },
   activeTrip: null,
+  reservations: [],
+  reservationCalendarAvailable: true,
+  tripsViewMode: 'entries',
+  reservationMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   finishingLiveTrip: false,
   weatherRequestId: 0,
   waterTemperatureRequestId: 0,
@@ -169,6 +173,14 @@ function registerEvents() {
     if (button) selectBoat(button.dataset.boatId);
   });
   element('showTripForm').addEventListener('click', () => resetTripForm(true));
+  element('showTripEntries').addEventListener('click', () => showTripsView('entries'));
+  element('showReservationCalendar').addEventListener('click', () => showTripsView('calendar'));
+  element('previousReservationMonth').addEventListener('click', () => changeReservationMonth(-1));
+  element('nextReservationMonth').addEventListener('click', () => changeReservationMonth(1));
+  element('showReservationForm').addEventListener('click', () => resetReservationForm(true));
+  element('cancelReservationForm').addEventListener('click', () => resetReservationForm(false));
+  element('reservationAllDay').addEventListener('change', updateReservationTimeFields);
+  element('reservationForm').addEventListener('submit', saveReservation);
   element('cancelTripForm').addEventListener('click', () => state.finishingLiveTrip ? cancelLiveTrip() : resetTripForm(false));
   element('tripForm').addEventListener('submit', saveTrip);
   element('toggleTripFilters').addEventListener('click', toggleTripFilters);
@@ -439,7 +451,7 @@ async function loadBoatData() {
   if (tripsError || costsError) return showNotice((tripsError || costsError).message, 'danger');
   state.trips = trips || [];
   state.costs = costs || [];
-  await loadCostSharing();
+  await Promise.all([loadCostSharing(), loadReservations()]);
   // Until migration 003 is installed, all existing functions remain usable.
   state.activeTrip = activeTripError ? null : activeTrip;
   populateYears();
@@ -448,6 +460,18 @@ async function loadBoatData() {
 
 function isMissingCostSharingError(error) {
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error?.code);
+}
+
+async function loadReservations() {
+  const { data, error } = await state.client.from('boat_reservations').select('*, profiles(email, display_name)').eq('boat_id', state.boat.id).order('start_at');
+  if (error) {
+    state.reservationCalendarAvailable = false;
+    state.reservations = [];
+    if (!isMissingCostSharingError(error)) showNotice(error.message, 'danger');
+    return;
+  }
+  state.reservationCalendarAvailable = true;
+  state.reservations = data || [];
 }
 
 async function loadCostSharing() {
@@ -930,6 +954,17 @@ function renderTrend() {
 }
 
 function renderTrips() {
+  const calendar = state.tripsViewMode === 'calendar';
+  element('tripEntriesPanel').classList.toggle('d-none', calendar);
+  element('reservationCalendarPanel').classList.toggle('d-none', !calendar);
+  element('showTripEntries').classList.toggle('active', !calendar);
+  element('showReservationCalendar').classList.toggle('active', calendar);
+  element('tripsYear').classList.toggle('d-none', calendar);
+  element('toggleTripFilters').classList.toggle('d-none', calendar);
+  if (calendar) {
+    renderReservationCalendar();
+    return;
+  }
   const allTrips = currentTrips();
   const trips = filteredTrips(allTrips);
   renderTripFilters(allTrips, trips);
@@ -944,6 +979,89 @@ function renderTrips() {
     ].filter(Boolean).join('');
     return `<div class="swipe-entry" data-delete-kind="trip" data-delete-id="${trip.id}"><button class="swipe-delete-action" type="button" data-swipe-delete aria-label="Ausflug löschen"><i class="bi bi-trash3"></i><span>Löschen</span></button><article class="card entry-card"><div class="card-body py-3"><div class="d-flex justify-content-between gap-2"><div><strong>${date}</strong><div class="small text-secondary">${hours.toFixed(1).replace('.', ',')} Motorstunden${trip.wine_bottles ? ` · ${trip.wine_bottles} Fl. Wein` : ''}</div></div><div><button class="btn btn-link btn-sm p-0" onclick="showTripDetails('${trip.id}')" aria-label="Details"><i class="bi bi-chevron-right"></i></button><button class="btn btn-link btn-sm p-0 ms-2" onclick="editTrip('${trip.id}')" aria-label="Bearbeiten"><i class="bi bi-pencil-square"></i></button><button class="btn btn-link btn-sm p-0 ms-2 text-danger" onclick="deleteTrip('${trip.id}')" aria-label="Löschen"><i class="bi bi-trash"></i></button></div></div>${conditions ? `<div class="trip-conditions small text-secondary mt-2">${conditions}</div>` : ''}${trip.remarks ? `<p class="small mb-0 mt-2">${escapeHtml(trip.remarks)}</p>` : ''}</div></article></div>`;
   }).join('') : `<div class="empty-state">${allTrips.length && hasTripFilters() ? 'Keine Ausflüge entsprechen den gewählten Filtern.' : 'Für dieses Jahr sind noch keine Ausflüge erfasst.'}</div>`;
+}
+
+function showTripsView(mode) {
+  state.tripsViewMode = mode === 'calendar' ? 'calendar' : 'entries';
+  renderTrips();
+}
+
+function changeReservationMonth(offset) {
+  state.reservationMonth = new Date(state.reservationMonth.getFullYear(), state.reservationMonth.getMonth() + offset, 1);
+  renderReservationCalendar();
+}
+
+function calendarDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function reservationName(reservation) {
+  return reservation.profiles?.display_name || reservation.profiles?.email || (reservation.reserved_by === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
+}
+
+function reservationDates(reservation) {
+  const dates = [];
+  const date = new Date(reservation.start_at);
+  const last = new Date(new Date(reservation.end_at).getTime() - 1);
+  date.setHours(0, 0, 0, 0);
+  last.setHours(0, 0, 0, 0);
+  while (date <= last) {
+    dates.push(calendarDateKey(date));
+    date.setDate(date.getDate() + 1);
+  }
+  return dates;
+}
+
+function reservationTime(reservation) {
+  const time = new Date(reservation.start_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' });
+  return reservation.all_day ? '' : `${time} · `;
+}
+
+function renderReservationCalendar() {
+  const unavailable = !state.reservationCalendarAvailable;
+  element('reservationUnavailable').classList.toggle('d-none', !unavailable);
+  element('reservationCalendarContent').classList.toggle('d-none', unavailable);
+  if (unavailable) return;
+
+  const month = state.reservationMonth;
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const last = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+  const offset = (first.getDay() + 6) % 7;
+  const days = Array.from({ length: offset + last.getDate() }, (_, index) => index < offset ? null : new Date(month.getFullYear(), month.getMonth(), index - offset + 1));
+  const byDay = new Map();
+  state.reservations.forEach(reservation => reservationDates(reservation).forEach(key => {
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(reservation);
+  }));
+  const today = calendarDateKey(new Date());
+  element('reservationMonthLabel').textContent = month.toLocaleDateString(appLocale(), { month: 'long', year: 'numeric' });
+  element('reservationCalendarGrid').innerHTML = days.map(date => {
+    if (!date) return '<div class="reservation-calendar-day is-empty"></div>';
+    const key = calendarDateKey(date);
+    const entries = byDay.get(key) || [];
+    return `<div class="reservation-calendar-day${key === today ? ' is-today' : ''}"><span class="reservation-calendar-date">${date.getDate()}</span><div class="reservation-calendar-events">${entries.map(reservation => `<div class="reservation-calendar-event${reservation.reserved_by === state.user?.id ? ' is-own' : ''}" title="${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}${reservation.note ? ` · ${reservation.note}` : ''}`)}">${escapeHtml(`${reservationTime(reservation)}${reservationName(reservation)}`)}</div>`).join('')}</div></div>`;
+  }).join('');
+  renderReservationList();
+}
+
+function formatReservationRange(reservation) {
+  const start = new Date(reservation.start_at);
+  const end = new Date(reservation.end_at);
+  if (reservation.all_day) {
+    const last = new Date(end.getTime() - 1);
+    const startText = start.toLocaleDateString(appLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
+    const endText = last.toLocaleDateString(appLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
+    return startText === endText ? startText : `${startText} – ${endText}`;
+  }
+  return `${start.toLocaleDateString(appLocale(), { day: 'numeric', month: 'short', year: 'numeric' })} · ${start.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })} – ${end.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function renderReservationList() {
+  const reservations = state.reservations.filter(reservation => reservation.reserved_by === state.user.id || state.role === 'owner');
+  element('reservationList').innerHTML = reservations.length ? `<h3 class="h6 mt-2">${translate('Reservierungen')}</h3>${reservations.map(reservation => `<article class="reservation-entry"><div><strong>${escapeHtml(reservationName(reservation))}</strong><div class="small text-secondary">${escapeHtml(formatReservationRange(reservation))}${reservation.note ? ` · ${escapeHtml(reservation.note)}` : ''}</div></div><div><button class="btn btn-link btn-sm p-0" type="button" onclick="editReservation('${reservation.id}')" aria-label="Bearbeiten"><i class="bi bi-pencil-square"></i></button><button class="btn btn-link btn-sm p-0 ms-2 text-danger" type="button" onclick="deleteReservation('${reservation.id}')" aria-label="Löschen"><i class="bi bi-trash"></i></button></div></article>`).join('')}` : `<div class="empty-state py-3">${translate('Noch keine eigenen Reservierungen.')}</div>`;
 }
 
 function normalizedTripSearch(value) {
@@ -1037,6 +1155,109 @@ function localDateTime(value) {
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+
+function localDateInput(value) { return localDateTime(value).slice(0, 10); }
+function localTimeInput(value) { return localDateTime(value).slice(11, 16); }
+function localDateFromInput(value) {
+  const [year, month, day] = String(value || '').split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function updateReservationTimeFields() {
+  const allDay = element('reservationAllDay').checked;
+  document.querySelectorAll('.reservation-time').forEach(field => field.classList.toggle('d-none', allDay));
+  ['reservationStartTime', 'reservationEndTime'].forEach(id => { element(id).required = !allDay; });
+}
+
+function resetReservationForm(show) {
+  element('reservationForm').classList.toggle('d-none', !show);
+  if (!show) {
+    element('reservationForm').reset();
+    element('reservationId').value = '';
+    updateReservationTimeFields();
+    return;
+  }
+  const now = new Date();
+  const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  element('reservationForm').reset();
+  element('reservationId').value = '';
+  element('reservationFormTitle').textContent = translate('Boot reservieren');
+  element('reservationAllDay').checked = true;
+  element('reservationStartDate').value = calendarDateKey(now);
+  element('reservationEndDate').value = calendarDateKey(now);
+  element('reservationStartTime').value = localTimeInput(now);
+  element('reservationEndTime').value = localTimeInput(later);
+  updateReservationTimeFields();
+  element('reservationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function saveReservation(event) {
+  event.preventDefault();
+  const id = element('reservationId').value;
+  const allDay = element('reservationAllDay').checked;
+  const startDate = element('reservationStartDate').value;
+  const endDate = element('reservationEndDate').value;
+  let start;
+  let end;
+  if (allDay) {
+    start = localDateFromInput(startDate);
+    end = localDateFromInput(endDate);
+    end.setDate(end.getDate() + 1);
+  } else {
+    start = new Date(`${startDate}T${element('reservationStartTime').value}`);
+    end = new Date(`${endDate}T${element('reservationEndTime').value}`);
+  }
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+    return showNotice('Das Ende der Reservierung muss nach dem Start liegen.', 'warning');
+  }
+  const existing = state.reservations.find(reservation => reservation.id === id);
+  const values = {
+    boat_id: state.boat.id,
+    reserved_by: existing?.reserved_by || state.user.id,
+    start_at: start.toISOString(),
+    end_at: end.toISOString(),
+    all_day: allDay,
+    note: element('reservationNote').value.trim()
+  };
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  setBusy(button, true, 'Wird gespeichert…');
+  const { error } = id
+    ? await state.client.from('boat_reservations').update(values).eq('id', id)
+    : await state.client.from('boat_reservations').insert(values);
+  setBusy(button, false, 'Reservierung speichern');
+  if (error) {
+    if (error.code === '23P01') return showNotice('Dieser Zeitraum ist bereits reserviert.', 'warning');
+    return showNotice(error.message || 'Reservierung konnte nicht gespeichert werden.', 'danger');
+  }
+  resetReservationForm(false);
+  await loadBoatData();
+  showTripsView('calendar');
+  showNotice(id ? 'Reservierung aktualisiert.' : 'Reservierung gespeichert.');
+}
+
+window.editReservation = id => {
+  const reservation = state.reservations.find(item => item.id === id);
+  if (!reservation) return;
+  resetReservationForm(true);
+  element('reservationId').value = reservation.id;
+  element('reservationFormTitle').textContent = translate('Reservierung bearbeiten');
+  element('reservationAllDay').checked = reservation.all_day;
+  element('reservationStartDate').value = localDateInput(reservation.start_at);
+  element('reservationEndDate').value = localDateInput(reservation.all_day ? new Date(new Date(reservation.end_at).getTime() - 1) : reservation.end_at);
+  element('reservationStartTime').value = localTimeInput(reservation.start_at);
+  element('reservationEndTime').value = localTimeInput(reservation.end_at);
+  element('reservationNote').value = reservation.note || '';
+  updateReservationTimeFields();
+};
+
+window.deleteReservation = async id => {
+  if (!confirm(translate('Diese Reservierung wirklich löschen?'))) return;
+  const { error } = await state.client.from('boat_reservations').delete().eq('id', id);
+  if (error) return showNotice(error.message || 'Reservierung konnte nicht gelöscht werden.', 'danger');
+  await loadBoatData();
+  showTripsView('calendar');
+  showNotice('Reservierung gelöscht.');
+};
 
 function previousTripForEngineReading(startValue, excludedId = '') {
   const startAt = new Date(startValue).getTime();
