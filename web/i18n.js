@@ -12,7 +12,7 @@
     'About & Rechtliches': 'About & legal', 'Bedienungsanleitung': 'User guide', 'About Bootslogbuch': 'About Bootslogbuch',
     'Datenschutz': 'Privacy', 'Datenschutzerklärung': 'Privacy policy', 'Nutzungsbedingungen': 'Terms of service',
     'Willkommen an Bord': 'Welcome aboard', 'Bootsname': 'Boat name', 'Boot anlegen': 'Create boat',
-    'Ausflüge': 'Trips', 'Kalender': 'Calendar', 'Dashboard': 'Dashboard', 'Kosten': 'Costs', 'Settings': 'Settings', 'Ausflug erfassen': 'Add trip', 'Aktuelles Wetter': 'Current weather', 'Ausflugsansicht': 'Trip view', 'Skipper': 'Skipper',
+    'Ausflüge': 'Trips', 'Ausflug': 'Trip', 'Kalender': 'Calendar', 'Dashboard': 'Dashboard', 'Kosten': 'Costs', 'Settings': 'Settings', 'Ausflug erfassen': 'Add trip', 'Aktuelles Wetter': 'Current weather', 'Ausflugsansicht': 'Trip view', 'Skipper': 'Skipper', 'Skipper & Ausflüge': 'Skipper & trips', 'Ohne Skipper': 'No skipper', 'Noch keine Ausflüge in diesem Jahr.': 'No trips this year yet.',
     'Jahresübersicht': 'Annual overview', 'Saisonrückblick': 'Season review', 'Ansehen': 'View', 'Kosten nach Kategorie': 'Costs by category',
     'Kostenentwicklung': 'Cost trend', 'Alle Jahre': 'All years', 'Live-Tracking': 'Live tracking', 'Bereit zum Ablegen…': 'Ready to depart…',
     'Ausflug starten': 'Start trip', 'Neue Ausgabe erfassen': 'Add expense', 'Übersicht': 'Overview', 'Kosten teilen': 'Split costs',

@@ -43,6 +43,7 @@ Supabase **SQL Editor** ausgeführt:
 16. `202612220002_backup_and_delete_reservations.sql`
 17. `202612220003_realtime_boat_reservations.sql`
 18. `202612230001_add_trip_skipper.sql`
+19. `202612230002_add_skipper_dashboard_metric.sql`
 
 Die erste Migration enthält Tabellen, Auth-Profile, Rollen, Einladungen und
 Row-Level-Security. Die zweite verhindert, dass ein Kapitän seine einzige

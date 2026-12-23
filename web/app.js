@@ -56,7 +56,7 @@ const waterLakeOptions = [
   { id: 'lowerlugano', label: 'Luganersee – Südbecken' }
 ];
 const waterLakeIds = new Set(waterLakeOptions.map(lake => lake.id));
-const defaultDashboardMetrics = ['trips', 'engine', 'seaTime', 'wine', 'costPerEngine', 'costPerTrip', 'costTotal'];
+const defaultDashboardMetrics = ['trips', 'engine', 'seaTime', 'wine', 'costPerEngine', 'costPerTrip', 'costTotal', 'skipperTrips'];
 const dashboardMetricOptions = [
   { id: 'trips', label: 'Ausflüge', icon: 'bi-compass', theme: 'bg-trips' },
   { id: 'engine', label: 'Motorstunden', icon: 'bi-gear-wide-connected', theme: 'bg-engine' },
@@ -68,6 +68,7 @@ const dashboardMetricOptions = [
   { id: 'fuelPerEngine', label: 'Treibstoff / Motorstunde', icon: 'bi-speedometer', theme: 'bg-fuel' },
   { id: 'costPerSea', label: 'Kosten / Seestunde', icon: 'bi-water', theme: 'bg-cost' },
   { id: 'averageTripDuration', label: 'Ø Ausflugsdauer', icon: 'bi-hourglass-split', theme: 'bg-average' },
+  { id: 'skipperTrips', label: 'Skipper & Ausflüge', icon: 'bi-people', theme: 'bg-skipper', wide: true },
   { id: 'costTotal', label: 'Kosten Total', icon: 'bi-cash-stack', theme: 'bg-cost', wide: true }
 ];
 const dashboardMetricIds = new Set(dashboardMetricOptions.map(metric => metric.id));
@@ -601,6 +602,23 @@ function dashboardComparison(current, previous, formatValue) {
   return `Vorjahr: ${sign}${formatValue(Math.abs(difference))} (${percentSign}${Math.abs(difference / previous * 100).toFixed(0)} %)`;
 }
 
+function skipperTripSummary(trips) {
+  const counts = new Map();
+  trips.forEach(trip => {
+    const skipperId = trip.skipper_id || '';
+    counts.set(skipperId, (counts.get(skipperId) || 0) + 1);
+  });
+  return [...counts.entries()]
+    .map(([skipperId, count]) => ({ skipperId, count, name: skipperId ? personName(skipperId) : translate('Ohne Skipper') }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, appLocale()));
+}
+
+function skipperTripsDetails(trips) {
+  const summary = skipperTripSummary(trips);
+  if (!summary.length) return `<div class="skipper-trip-empty">${escapeHtml(translate('Noch keine Ausflüge in diesem Jahr.'))}</div>`;
+  return `<div class="skipper-trip-list">${summary.map(item => `<div class="skipper-trip-row"><span class="skipper-trip-person"><i class="skipper-trip-dot${item.skipperId ? '' : ' is-unassigned'}"${item.skipperId ? ` style="${personColorStyle(item.skipperId)}"` : ''}></i>${escapeHtml(item.name)}</span><strong>${item.count} ${escapeHtml(translate(item.count === 1 ? 'Ausflug' : 'Ausflüge'))}</strong></div>`).join('')}</div>`;
+}
+
 function renderDashboard() {
   const trips = currentTrips();
   const costs = currentCosts();
@@ -628,7 +646,8 @@ function renderDashboard() {
     fuelLitres: { value: fuelEntries.length ? `${fuelLitres.toFixed(1).replace('.', ',')} l` : '–' },
     fuelPerEngine: { value: fuelEntries.length && engineHours > 0 ? `${(fuelLitres / engineHours).toFixed(1).replace('.', ',')} l/h` : '–' },
     costPerSea: { value: seaTime > 0 ? `${formatCurrency(totalCosts / seaTime)}/h` : '–' },
-    averageTripDuration: { value: trips.length ? formatHours(seaTime / trips.length) : '–' }
+    averageTripDuration: { value: trips.length ? formatHours(seaTime / trips.length) : '–' },
+    skipperTrips: { value: `${trips.length} ${translate(trips.length === 1 ? 'Ausflug' : 'Ausflüge')}`, details: skipperTripsDetails(trips) }
   };
   const selected = selectedDashboardMetrics();
   const regularMetrics = selected.filter(id => !dashboardMetricOptions.find(metric => metric.id === id)?.wide);
@@ -637,7 +656,7 @@ function renderDashboard() {
     const definition = dashboardMetricOptions.find(metric => metric.id === id);
     const isWide = definition.wide || (id === lastRegularMetric && regularMetrics.length % 2 === 1);
     const metric = metrics[id];
-    return `<div class="${isWide ? 'col-12' : 'col-6'}"><div class="metric-card ${definition.theme}"><i class="bi ${definition.icon}"></i><span>${definition.label}</span><strong>${metric.value}</strong>${metric.comparison ? `<span>${metric.comparison}</span>` : ''}</div></div>`;
+    return `<div class="${isWide ? 'col-12' : 'col-6'}"><div class="metric-card ${definition.theme}"><i class="bi ${definition.icon}"></i><span>${translate(definition.label)}</span><strong>${metric.value}</strong>${metric.comparison ? `<span>${metric.comparison}</span>` : ''}${metric.details || ''}</div></div>`;
   }).join('');
   element('costBreakdown').innerHTML = categories.map(category => `<div class="col-6"><div class="small text-secondary">${category}</div><strong>${formatCurrency(totals[category])}</strong></div>`).join('');
   renderSeasonReview({ trips, costs, engineHours, seaTime, fuelLitres, hasFuelData: fuelEntries.length > 0 });
@@ -905,7 +924,7 @@ async function shareSeasonReview() {
 function renderDashboardSettings() {
   const selected = selectedDashboardMetrics();
   const disabled = state.dashboardMetricsAvailable ? '' : ' disabled';
-  element('dashboardMetricOptions').innerHTML = dashboardMetricOptions.map(metric => `<label class="form-check form-switch dashboard-option"><input class="form-check-input" type="checkbox" name="dashboardMetric" value="${metric.id}"${selected.includes(metric.id) ? ' checked' : ''}${disabled}><span class="form-check-label">${metric.label}</span></label>`).join('');
+  element('dashboardMetricOptions').innerHTML = dashboardMetricOptions.map(metric => `<label class="form-check form-switch dashboard-option"><input class="form-check-input" type="checkbox" name="dashboardMetric" value="${metric.id}"${selected.includes(metric.id) ? ' checked' : ''}${disabled}><span class="form-check-label">${translate(metric.label)}</span></label>`).join('');
   element('dashboardMetricsSave').disabled = !state.dashboardMetricsAvailable;
   element('dashboardMetricsReset').disabled = !state.dashboardMetricsAvailable;
   element('dashboardMetricsHint').textContent = state.dashboardMetricsAvailable
