@@ -1013,7 +1013,7 @@ function renderTrips() {
       trip.wind_kmh !== null && trip.wind_kmh !== undefined ? `<span><i class="bi bi-wind me-1"></i>${trip.wind_kmh} km/h</span>` : '',
       trip.water_temperature_c !== null && trip.water_temperature_c !== undefined ? `<span><i class="bi bi-droplet-fill text-primary me-1"></i>${trip.water_temperature_c}°C</span>` : ''
     ].filter(Boolean).join('');
-    return `<div class="swipe-entry" data-delete-kind="trip" data-delete-id="${trip.id}"><button class="swipe-delete-action" type="button" data-swipe-delete aria-label="Ausflug löschen"><i class="bi bi-trash3"></i><span>Löschen</span></button><article class="card entry-card"><div class="card-body py-3"><div class="d-flex justify-content-between gap-2"><div><strong>${date}</strong><div class="small text-secondary">${hours.toFixed(1).replace('.', ',')} Motorstunden${trip.wine_bottles ? ` · ${trip.wine_bottles} Fl. Wein` : ''}</div></div><div><button class="btn btn-link btn-sm p-0" onclick="showTripDetails('${trip.id}')" aria-label="Details"><i class="bi bi-chevron-right"></i></button><button class="btn btn-link btn-sm p-0 ms-2" onclick="editTrip('${trip.id}')" aria-label="Bearbeiten"><i class="bi bi-pencil-square"></i></button><button class="btn btn-link btn-sm p-0 ms-2 text-danger" onclick="deleteTrip('${trip.id}')" aria-label="Löschen"><i class="bi bi-trash"></i></button></div></div>${conditions ? `<div class="trip-conditions small text-secondary mt-2">${conditions}</div>` : ''}${trip.remarks ? `<p class="small mb-0 mt-2">${escapeHtml(trip.remarks)}</p>` : ''}</div></article></div>`;
+    return `<div class="swipe-entry" data-delete-kind="trip" data-delete-id="${trip.id}"><button class="swipe-delete-action" type="button" data-swipe-delete aria-label="Ausflug löschen"><i class="bi bi-trash3"></i><span>Löschen</span></button><article class="card entry-card"><div class="card-body py-3"><div class="d-flex justify-content-between gap-2"><div><strong>${date}</strong><div class="small text-secondary">${hours.toFixed(1).replace('.', ',')} Motorstunden${trip.wine_bottles ? ` · ${trip.wine_bottles} Fl. Wein` : ''}</div></div><div><button class="btn btn-link btn-sm p-0" onclick="showTripDetails('${trip.id}')" aria-label="Details"><i class="bi bi-chevron-right"></i></button><button class="btn btn-link btn-sm p-0 ms-2" onclick="editTrip('${trip.id}')" aria-label="Bearbeiten"><i class="bi bi-pencil-square"></i></button><button class="btn btn-link btn-sm p-0 ms-2 text-danger" onclick="deleteTrip('${trip.id}')" aria-label="Löschen"><i class="bi bi-trash"></i></button></div></div>${conditions ? `<div class="trip-conditions small text-secondary mt-2">${conditions}</div>` : ''}${tripSkipperMarkup(trip)}${trip.remarks ? `<p class="small mb-0 mt-2">${escapeHtml(trip.remarks)}</p>` : ''}</div></article></div>`;
   }).join('') : `<div class="empty-state">${allTrips.length && hasTripFilters() ? 'Keine Ausflüge entsprechen den gewählten Filtern.' : 'Für dieses Jahr sind noch keine Ausflüge erfasst.'}</div>`;
 }
 
@@ -1076,11 +1076,23 @@ function reservationName(reservation) {
   return reservation.profiles?.display_name || reservation.profiles?.email || (reservation.reserved_by === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
 }
 
-function reservationColorStyle(reservation) {
-  const identifier = String(reservation.reserved_by || '');
+function personName(userId) {
+  const person = state.boatMembers.find(member => member.user_id === userId);
+  return person?.profiles?.display_name || person?.profiles?.email || (userId === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
+}
+
+function personColorStyle(userId) {
+  const identifier = String(userId || '');
   let hash = 0;
   for (let index = 0; index < identifier.length; index += 1) hash = (hash * 31 + identifier.charCodeAt(index)) | 0;
   return `--reservation-hue:${Math.round(((hash >>> 0) * 137.508) % 360)}`;
+}
+
+function reservationColorStyle(reservation) { return personColorStyle(reservation.reserved_by); }
+
+function tripSkipperMarkup(trip) {
+  if (!trip.skipper_id) return '';
+  return `<div class="trip-skipper reservation-person-color" style="${personColorStyle(trip.skipper_id)}"><i class="bi bi-person-badge me-1"></i>${escapeHtml(translate('Skipper'))}: ${escapeHtml(personName(trip.skipper_id))}</div>`;
 }
 
 function reservationDates(reservation) {
@@ -1701,7 +1713,10 @@ async function saveTrip(event) {
     water_temperature_c: element('tripWaterTemperature').value === '' ? null : numberOrZero(element('tripWaterTemperature').value),
     wind_kmh: element('tripWind').value === '' ? null : numberOrZero(element('tripWind').value)
   };
-  if (!id) values.created_by = state.user.id;
+  if (!id) {
+    values.created_by = state.user.id;
+    values.skipper_id = state.user.id;
+  }
   const request = id ? state.client.from('trips').update(values).eq('id', id) : state.client.from('trips').insert(values);
   const { error } = await request;
   if (error) return showNotice(error.message, 'danger');
@@ -1745,6 +1760,7 @@ window.showTripDetails = id => {
     <dt class="col-5">Wein</dt><dd class="col-7">${trip.wine_bottles ? `${trip.wine_bottles} ${trip.wine_bottles === 1 ? 'Flasche' : 'Flaschen'}` : '–'}</dd>
     <dt class="col-5">Wetter</dt><dd class="col-7">${weather}</dd>
     <dt class="col-5">Wassertemperatur</dt><dd class="col-7">${waterTemperature}</dd>
+    ${trip.skipper_id ? `<dt class="col-5">${escapeHtml(translate('Skipper'))}</dt><dd class="col-7"><span class="trip-skipper reservation-person-color" style="${personColorStyle(trip.skipper_id)}"><i class="bi bi-person-badge me-1"></i>${escapeHtml(personName(trip.skipper_id))}</span></dd>` : ''}
     <dt class="col-12 mt-2">Bemerkungen</dt><dd class="col-12 mb-0">${trip.remarks ? escapeHtml(trip.remarks).replace(/\n/g, '<br>') : '<span class="text-secondary">Keine Bemerkungen</span>'}</dd>
   </dl>`;
   element('tripDetailEditButton').dataset.tripId = id;
@@ -2080,9 +2096,9 @@ function exportExcel() {
   if (!requireOwnerForBackup()) return;
   if (!window.XLSX) return showNotice('Die Excel-Bibliothek konnte nicht geladen werden. Bitte versuche es erneut.', 'danger');
   const workbook = XLSX.utils.book_new();
-  addExcelSheet(workbook, 'Ausflüge', ['Start', 'Ende', 'Motor Start', 'Motor Ende', 'Wein', 'Bemerkungen', 'Wetter', 'Temperatur', 'Wassertemperatur', 'Wind'], state.trips.map(trip => [
-    excelDateTime(trip.start_at), excelDateTime(trip.end_at), Number(trip.engine_start), Number(trip.engine_end), Number(trip.wine_bottles), trip.remarks || '', trip.weather || '', trip.temperature_c ?? '', trip.water_temperature_c ?? '', trip.wind_kmh ?? ''
-  ]), [19, 19, 13, 13, 8, 45, 24, 13, 18, 12]);
+  addExcelSheet(workbook, 'Ausflüge', ['Start', 'Ende', 'Motor Start', 'Motor Ende', 'Wein', 'Bemerkungen', 'Wetter', 'Temperatur', 'Wassertemperatur', 'Wind', 'Skipper (E-Mail)'], state.trips.map(trip => [
+    excelDateTime(trip.start_at), excelDateTime(trip.end_at), Number(trip.engine_start), Number(trip.engine_end), Number(trip.wine_bottles), trip.remarks || '', trip.weather || '', trip.temperature_c ?? '', trip.water_temperature_c ?? '', trip.wind_kmh ?? '', trip.skipper_id ? participantEmail(trip.skipper_id) : ''
+  ]), [19, 19, 13, 13, 8, 45, 24, 13, 18, 12, 34]);
   const costHeaders = state.costSharingAvailable
     ? ['Backup-Kosten-ID', 'Datum', 'Kategorie', 'Beschreibung', 'Betrag (CHF)', 'Liter', 'Preis/Liter', 'Bezahlt von (E-Mail)']
     : ['Datum', 'Kategorie', 'Beschreibung', 'Betrag (CHF)', 'Liter', 'Preis/Liter'];
@@ -2095,6 +2111,10 @@ function exportExcel() {
   const missingEmails = [...sharingUserIds].filter(userId => !participantEmail(userId));
   if (state.costSharingAvailable && missingEmails.length) {
     return showNotice('Die Sicherung kann nicht vollständig erstellt werden, weil mindestens eine historische beteiligte Person nicht mehr zugeordnet werden kann.', 'danger');
+  }
+  const missingSkipperEmails = [...new Set(state.trips.map(trip => trip.skipper_id).filter(Boolean))].filter(userId => !participantEmail(userId));
+  if (missingSkipperEmails.length) {
+    return showNotice('Die Sicherung kann nicht vollständig erstellt werden, weil mindestens ein Skipper nicht mehr zugeordnet werden kann.', 'danger');
   }
   if (state.reservations.some(reservation => !String(reservation.profiles?.email || '').trim())) {
     return showNotice('Die Sicherung kann nicht erstellt werden, weil mindestens eine reservierende Person keine E-Mail-Adresse hat.', 'danger');
@@ -2194,7 +2214,8 @@ function parseImportedTrips(rows) {
       weather: String(importValue(row, ['wetter']) ?? '').trim() || null,
       temperature_c: importNumber(importValue(row, ['temperatur', 'temp']), `${prefix}: Temperatur`),
       water_temperature_c: importNumber(importValue(row, ['wassertemperatur', 'wassertemp']), `${prefix}: Wassertemperatur`),
-      wind_kmh: importNumber(importValue(row, ['wind', 'windkmh']), `${prefix}: Wind`)
+      wind_kmh: importNumber(importValue(row, ['wind', 'windkmh']), `${prefix}: Wind`),
+      skipper_email: importEmail(importValue(row, ['skipperemail', 'skipper']), `${prefix}: Skipper`, false)
     };
   });
 }

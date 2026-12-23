@@ -42,6 +42,7 @@ Supabase **SQL Editor** ausgeführt:
 15. `202612220001_add_boat_reservations.sql`
 16. `202612220002_backup_and_delete_reservations.sql`
 17. `202612220003_realtime_boat_reservations.sql`
+18. `202612230001_add_trip_skipper.sql`
 
 Die erste Migration enthält Tabellen, Auth-Profile, Rollen, Einladungen und
 Row-Level-Security. Die zweite verhindert, dass ein Kapitän seine einzige
@@ -53,6 +54,11 @@ Die letzte Migration ergänzt den gemeinsamen Belegungskalender. Crewmitglieder
 können für ihr Boot ganztägige oder zeitlich begrenzte Reservierungen anlegen.
 Zeitliche Überschneidungen für dasselbe Boot werden direkt durch die Datenbank
 verhindert. Änderungen erscheinen auf anderen geöffneten Geräten automatisch.
+
+Neue Ausflüge speichern automatisch das eingeloggte Crewmitglied als Skipper.
+Der Skipper erscheint mit derselben persönlichen Farbe wie bei einer
+Kalenderreservierung und wird in Excel-Sicherungen über die E-Mail-Adresse
+exportiert und wieder importiert.
 
 Der Wetterort eines Boots ist standardmässig **Hergiswil NW, Schweiz**. Der
 Kapitän kann ihn in den Settings ändern; neue Ausflüge übernehmen Wetter,
