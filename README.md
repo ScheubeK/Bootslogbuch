@@ -61,6 +61,16 @@ Der Skipper erscheint mit derselben persönlichen Farbe wie bei einer
 Kalenderreservierung und wird in Excel-Sicherungen über die E-Mail-Adresse
 exportiert und wieder importiert.
 
+### Neue Datenbank komplett aufsetzen
+
+Für eine **leere** neue Supabase-Datenbank steht zusätzlich
+[`setup_from_scratch.sql`](./supabase/setup_from_scratch.sql) bereit. Die Datei
+enthält sämtliche oben genannten Migrationen in der richtigen Reihenfolge und
+stellt damit den vollständigen aktuellen Datenbankstand in einem Durchlauf her.
+Sie darf nicht auf einer bereits verwendeten oder produktiven Datenbank
+ausgeführt werden. Nach dem SQL-Setup müssen die Auth-Anbieter sowie die
+Cloudflare-Umgebungsvariablen wie unten beschrieben eingerichtet werden.
+
 Der Wetterort eines Boots ist standardmässig **Hergiswil NW, Schweiz**. Der
 Kapitän kann ihn in den Settings ändern; neue Ausflüge übernehmen Wetter,
 Temperatur und Wind automatisch von Open-Meteo. Es wird kein API-Schlüssel
