@@ -44,6 +44,7 @@ Supabase **SQL Editor** ausgeführt:
 17. `202612220003_realtime_boat_reservations.sql`
 18. `202612230001_add_trip_skipper.sql`
 19. `202612230002_add_skipper_dashboard_metric.sql`
+20. `202612240001_add_boat_member_nicknames.sql`
 
 Die erste Migration enthält Tabellen, Auth-Profile, Rollen, Einladungen und
 Row-Level-Security. Die zweite verhindert, dass ein Kapitän seine einzige
@@ -60,6 +61,10 @@ Neue Ausflüge speichern automatisch das eingeloggte Crewmitglied als Skipper.
 Der Skipper erscheint mit derselben persönlichen Farbe wie bei einer
 Kalenderreservierung und wird in Excel-Sicherungen über die E-Mail-Adresse
 exportiert und wieder importiert.
+
+Der Kapitän kann für jedes Crewmitglied einen Nickname pro Boot festlegen.
+Dieser wird in Kalender, Ausflügen, Dashboard und Kostenaufteilung statt der
+E-Mail-Adresse angezeigt; ohne Nickname bleibt die E-Mail-Adresse sichtbar.
 
 ### Neue Datenbank komplett aufsetzen
 

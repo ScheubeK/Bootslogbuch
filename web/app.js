@@ -13,6 +13,7 @@ const state = {
   costShares: [],
   costSettlements: [],
   costSharingAvailable: true,
+  crewNicknamesAvailable: true,
   costsViewMode: 'entries',
   seasonReview: null,
   tripFilters: { open: false, query: '', from: '', to: '', weather: '' },
@@ -512,11 +513,18 @@ function subscribeToReservations() {
 
 async function loadCostSharing() {
   state.costSharingAvailable = true;
-  const [{ data: members, error: membersError }, { data: participants, error: participantsError }, { data: settlements, error: settlementsError }] = await Promise.all([
-    state.client.from('boat_memberships').select('user_id, role, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'),
+  const [{ data: requestedMembers, error: requestedMembersError }, { data: participants, error: participantsError }, { data: settlements, error: settlementsError }] = await Promise.all([
+    state.client.from('boat_memberships').select('user_id, role, nickname, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'),
     state.client.from('boat_cost_participants').select('user_id, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'),
     state.client.from('cost_settlements').select('*').eq('boat_id', state.boat.id).order('settlement_date', { ascending: false })
   ]);
+  let members = requestedMembers;
+  let membersError = requestedMembersError;
+  state.crewNicknamesAvailable = true;
+  if (membersError && isMissingCostSharingError(membersError)) {
+    ({ data: members, error: membersError } = await state.client.from('boat_memberships').select('user_id, role, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'));
+    state.crewNicknamesAvailable = false;
+  }
   if (participantsError || settlementsError) {
     state.costSharingAvailable = false;
     state.boatMembers = members || [];
@@ -1092,12 +1100,12 @@ function calendarDateKey(date) {
 }
 
 function reservationName(reservation) {
-  return reservation.profiles?.display_name || reservation.profiles?.email || (reservation.reserved_by === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
+  return personName(reservation.reserved_by, reservation.profiles?.email);
 }
 
-function personName(userId) {
+function personName(userId, fallbackEmail = '') {
   const person = state.boatMembers.find(member => member.user_id === userId);
-  return person?.profiles?.display_name || person?.profiles?.email || (userId === state.user?.id ? state.profile?.display_name || state.profile?.email : translate('Unbekannte Person'));
+  return String(person?.nickname || '').trim() || person?.profiles?.email || fallbackEmail || (userId === state.user?.id ? state.profile?.email : translate('Unbekannte Person'));
 }
 
 function personColorStyle(userId) {
@@ -1796,7 +1804,7 @@ window.deleteTrip = async id => { if (!confirm('Diesen Ausflug wirklich löschen
 
 function participantName(userId) {
   const person = [...state.costParticipants, ...state.boatMembers].find(item => item.user_id === userId);
-  return person?.profiles?.display_name || person?.profiles?.email || (userId === state.user?.id ? state.profile?.display_name || state.profile?.email : 'Unbekannte Person');
+  return personName(userId, person?.profiles?.email);
 }
 
 function costSharesFor(costId) { return state.costShares.filter(share => share.cost_id === costId); }
@@ -2052,17 +2060,38 @@ window.deleteSettlement = async id => {
 async function renderCrew() {
   const isOwner = state.role === 'owner';
   element('inviteForm').classList.toggle('d-none', !isOwner);
-  const [{ data: members, error: membersError }, { data: invitations, error: invitationsError }] = await Promise.all([
-    state.client.from('boat_memberships').select('user_id, role, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'),
+  const [{ data: requestedMembers, error: requestedMembersError }, { data: invitations, error: invitationsError }] = await Promise.all([
+    state.client.from('boat_memberships').select('user_id, role, nickname, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'),
     state.client.from('boat_invitations').select('id, email, token, expires_at').eq('boat_id', state.boat.id).is('accepted_at', null).order('created_at', { ascending: false })
   ]);
+  let members = requestedMembers;
+  let membersError = requestedMembersError;
+  state.crewNicknamesAvailable = true;
+  if (membersError && isMissingCostSharingError(membersError)) {
+    ({ data: members, error: membersError } = await state.client.from('boat_memberships').select('user_id, role, profiles(email, display_name)').eq('boat_id', state.boat.id).order('created_at'));
+    state.crewNicknamesAvailable = false;
+  }
   if (membersError || invitationsError) return showNotice((membersError || invitationsError).message, 'danger');
   element('crewList').innerHTML = (members || []).map(member => {
     const canRemove = isOwner && member.role === 'crew';
-    return `<article class="card entry-card"><div class="card-body py-3 d-flex justify-content-between gap-3"><div><strong>${escapeHtml(member.profiles?.display_name || member.profiles?.email || 'Crewmitglied')}</strong><div class="small text-secondary">${escapeHtml(member.profiles?.email || '')}</div></div><div class="d-flex flex-column align-items-end gap-2"><span class="badge ${member.role === 'owner' ? 'text-bg-primary' : 'text-bg-light'}">${member.role === 'owner' ? 'Kapitän' : 'Crew'}</span>${canRemove ? `<button class="btn btn-outline-danger btn-sm" onclick="removeCrewMember('${member.user_id}')"><i class="bi bi-person-dash me-1"></i>Entfernen</button>` : ''}</div></div></article>`;
+    const nicknameField = isOwner && state.crewNicknamesAvailable
+      ? `<div class="input-group input-group-sm mt-2"><input class="form-control" id="crewNickname-${member.user_id}" maxlength="40" value="${escapeHtml(member.nickname || '')}" placeholder="${escapeHtml(translate('Nickname (optional)'))}" aria-label="${escapeHtml(translate('Nickname'))}"><button class="btn btn-outline-primary" type="button" onclick="saveCrewNickname('${member.user_id}')">${escapeHtml(translate('Speichern'))}</button></div>`
+      : '';
+    const displayName = String(member.nickname || '').trim() || member.profiles?.email || translate('Crewmitglied');
+    return `<article class="card entry-card"><div class="card-body py-3 d-flex justify-content-between gap-3"><div class="flex-grow-1 min-w-0"><strong>${escapeHtml(displayName)}</strong><div class="small text-secondary">${escapeHtml(member.profiles?.email || '')}</div>${nicknameField}</div><div class="d-flex flex-column align-items-end gap-2"><span class="badge ${member.role === 'owner' ? 'text-bg-primary' : 'text-bg-light'}">${translate(member.role === 'owner' ? 'Kapitän' : 'Crew')}</span>${canRemove ? `<button class="btn btn-outline-danger btn-sm" onclick="removeCrewMember('${member.user_id}')"><i class="bi bi-person-dash me-1"></i>${escapeHtml(translate('Entfernen'))}</button>` : ''}</div></div></article>`;
   }).join('') || '<div class="empty-state">Noch keine Crewmitglieder.</div>';
   element('invitationList').innerHTML = isOwner && invitations?.length ? `<div class="small text-secondary mt-2">Offene Einladungen</div>${invitations.map(invitation => `<article class="card entry-card"><div class="card-body py-3"><strong>${escapeHtml(invitation.email)}</strong><div class="small text-secondary mt-1">Gültig bis ${new Date(invitation.expires_at).toLocaleDateString('de-CH')}</div><div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-outline-primary btn-sm" onclick="copyInvitation('${invitation.token}')"><i class="bi bi-link-45deg me-1"></i>Einladungslink kopieren</button><button class="btn btn-outline-danger btn-sm" onclick="revokeInvitation('${invitation.id}')"><i class="bi bi-x-circle me-1"></i>Zurückziehen</button></div></div></article>`).join('')}` : '';
 }
+
+window.saveCrewNickname = async userId => {
+  if (state.role !== 'owner') return showNotice(translate('Nur der Kapitän kann Nicknames verwalten.'), 'danger');
+  const input = element(`crewNickname-${userId}`);
+  const nickname = input?.value.trim() || null;
+  const { error } = await state.client.rpc('set_boat_member_nickname', { target_boat_id: state.boat.id, target_user_id: userId, new_nickname: nickname });
+  if (error) return showNotice(error.message || translate('Nickname konnte nicht gespeichert werden.'), 'danger');
+  await loadBoatData();
+  showNotice(translate('Nickname gespeichert.'));
+};
 
 async function createInvitation(event) {
   event.preventDefault();
@@ -2142,8 +2171,9 @@ function exportExcel() {
     const values = [cost.cost_date, cost.category, cost.description || '', Number(cost.amount_chf), cost.litres ?? '', cost.price_per_litre ?? ''];
     return state.costSharingAvailable ? [cost.id, ...values, cost.paid_by ? participantEmail(cost.paid_by) : ''] : values;
   }), state.costSharingAvailable ? [38, 14, 18, 42, 16, 12, 14, 34] : [14, 18, 42, 16, 12, 14]);
+  addExcelSheet(workbook, 'Crew', ['E-Mail', 'Nickname'], state.boatMembers.map(member => [member.profiles?.email || '', member.nickname || '']), [34, 24]);
   if (state.costSharingAvailable) {
-    addExcelSheet(workbook, 'Kostenbeteiligte', ['E-Mail', 'Name'], state.costParticipants.map(person => [participantEmail(person.user_id), person.profiles?.display_name || '']), [34, 30]);
+    addExcelSheet(workbook, 'Kostenbeteiligte', ['E-Mail', 'Name'], state.costParticipants.map(person => [participantEmail(person.user_id), personName(person.user_id)]), [34, 30]);
     addExcelSheet(workbook, 'Kostenanteile', ['Backup-Kosten-ID', 'E-Mail', 'Anteil (CHF)'], state.costShares.map(share => [share.cost_id, participantEmail(share.user_id), Number(share.share_amount)]), [38, 34, 16]);
     addExcelSheet(workbook, 'Ausgleichszahlungen', ['Datum', 'Von (E-Mail)', 'An (E-Mail)', 'Betrag (CHF)', 'Bemerkung'], state.costSettlements.map(settlement => [
       settlement.settlement_date, participantEmail(settlement.from_user_id), participantEmail(settlement.to_user_id), Number(settlement.amount_chf), settlement.note || ''
@@ -2266,6 +2296,15 @@ function parseImportedCostParticipants(rows) {
   }));
 }
 
+function parseImportedCrew(rows) {
+  return rows.map((row, index) => {
+    const prefix = `Crew, Zeile ${index + 2}`;
+    const nickname = String(importValue(row, ['nickname', 'spitzname']) ?? '').trim();
+    if (nickname.length > 40) throw new Error(`${prefix}: Nickname darf höchstens 40 Zeichen lang sein.`);
+    return { email: importEmail(importValue(row, ['email']), `${prefix}: E-Mail`), nickname };
+  });
+}
+
 function parseImportedCostShares(rows) {
   return rows.map((row, index) => {
     const prefix = `Kostenanteile, Zeile ${index + 2}`;
@@ -2320,22 +2359,29 @@ async function importExcel(event) {
     const sheetByName = aliases => workbook.SheetNames.find(name => aliases.includes(normaliseImportHeader(name)));
     const tripsSheet = sheetByName(['ausfluege', 'logbuch']);
     const costsSheet = sheetByName(['kosten']);
+    const crewSheet = sheetByName(['crew']);
     const participantsSheet = sheetByName(['kostenbeteiligte']);
     const sharesSheet = sheetByName(['kostenanteile']);
     const settlementsSheet = sheetByName(['ausgleichszahlungen']);
     const reservationsSheet = sheetByName(['reservierungen', 'reservations']);
-    if (!tripsSheet && !costsSheet && !reservationsSheet) throw new Error('Die Excel-Datei benötigt mindestens den Tab „Ausflüge“, „Kosten“ oder „Reservierungen“.');
+    if (!tripsSheet && !costsSheet && !reservationsSheet && !crewSheet) throw new Error('Die Excel-Datei benötigt mindestens den Tab „Ausflüge“, „Kosten“, „Reservierungen“ oder „Crew“.');
     const trips = tripsSheet ? parseImportedTrips(XLSX.utils.sheet_to_json(workbook.Sheets[tripsSheet], { defval: null, raw: true })) : [];
     const costs = costsSheet ? parseImportedCosts(XLSX.utils.sheet_to_json(workbook.Sheets[costsSheet], { defval: null, raw: true })) : [];
+    const crew = crewSheet ? parseImportedCrew(XLSX.utils.sheet_to_json(workbook.Sheets[crewSheet], { defval: null, raw: true })) : [];
     const participants = participantsSheet ? parseImportedCostParticipants(XLSX.utils.sheet_to_json(workbook.Sheets[participantsSheet], { defval: null, raw: true })) : [];
     const shares = sharesSheet ? parseImportedCostShares(XLSX.utils.sheet_to_json(workbook.Sheets[sharesSheet], { defval: null, raw: true })) : [];
     const settlements = settlementsSheet ? parseImportedSettlements(XLSX.utils.sheet_to_json(workbook.Sheets[settlementsSheet], { defval: null, raw: true })) : [];
     const reservations = reservationsSheet ? parseImportedReservations(XLSX.utils.sheet_to_json(workbook.Sheets[reservationsSheet], { defval: null, raw: true })) : [];
-    if (!trips.length && !costs.length && !reservations.length) throw new Error('Die Excel-Datei enthält keine importierbaren Zeilen.');
+    if (!trips.length && !costs.length && !reservations.length && !crew.length) throw new Error('Die Excel-Datei enthält keine importierbaren Zeilen.');
     const hasCostSharingData = Boolean(participantsSheet || sharesSheet || settlementsSheet);
     if (hasCostSharingData && costs.some(cost => !cost.source_cost_id)) throw new Error('Für die Kostenaufteilung benötigt jeder Kostenposten eine Backup-Kosten-ID. Bitte verwende eine aktuelle Excel-Sicherung.');
+    if (crew.length && !state.crewNicknamesAvailable) throw new Error('Der Nickname-Import ist noch nicht eingerichtet. Bitte zuerst die neueste Supabase-Migration ausführen.');
+    const crewEmails = new Set(state.boatMembers.map(member => String(member.profiles?.email || '').trim().toLowerCase()));
+    const unknownCrewNicknames = crew.filter(member => !crewEmails.has(member.email));
+    if (unknownCrewNicknames.length) throw new Error(`Nickname-Import: ${unknownCrewNicknames[0].email} ist kein Crewmitglied dieses Boots.`);
     const sharingText = hasCostSharingData ? `, ${participants.length} Kostenbeteiligte, ${shares.length} Kostenanteile und ${settlements.length} Ausgleichszahlungen` : '';
-    if (!confirm(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${sharingText} werden zu „${state.boat.name}“ hinzugefügt. Bestehende Daten bleiben erhalten. Die genannten Personen müssen bereits Crewmitglieder dieses Boots sein. Fortfahren?`)) return;
+    const crewText = crew.length ? ` und ${crew.length} Nicknames` : '';
+    if (!confirm(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${sharingText}${crewText} werden zu „${state.boat.name}“ hinzugefügt. Bestehende Daten bleiben erhalten. Die genannten Personen müssen bereits Crewmitglieder dieses Boots sein. Fortfahren?`)) return;
     const { error } = await state.client.rpc('import_boat_backup_with_reservations', {
       target_boat_id: state.boat.id,
       trip_rows: trips,
@@ -2349,8 +2395,12 @@ async function importExcel(event) {
       if (error.code === 'PGRST202') throw new Error('Der vollständige Datenimport ist noch nicht eingerichtet. Bitte zuerst die neueste Supabase-Migration ausführen.');
       throw error;
     }
+    for (const member of crew) {
+      const { error: nicknameError } = await state.client.rpc('set_boat_member_nickname', { target_boat_id: state.boat.id, target_user_id: state.boatMembers.find(item => String(item.profiles?.email || '').trim().toLowerCase() === member.email)?.user_id, new_nickname: member.nickname || null });
+      if (nicknameError) throw nicknameError;
+    }
     await loadBoatData();
-    showNotice(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${hasCostSharingData ? ' inklusive Kostenaufteilung' : ''} importiert.`);
+    showNotice(`${trips.length} Ausflüge, ${costs.length} Kosten und ${reservations.length} Reservierungen${crew.length ? ` sowie ${crew.length} Nicknames` : ''}${hasCostSharingData ? ' inklusive Kostenaufteilung' : ''} importiert.`);
   } catch (error) {
     showNotice(error.message || 'Die Excel-Datei konnte nicht importiert werden.', 'danger');
   }
